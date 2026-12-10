@@ -13,7 +13,7 @@ def schema(**props):
 
 class Tools:
     def __init__(self, settings, store):
-        self.cfg=settings; self.store=store; self.edit_lock=threading.Lock()
+        self.cfg=settings; self.workspace=Path(settings.workspace).resolve(); self.store=store; self.edit_lock=threading.Lock()
         self.registry={
             'file_revision':('Read SHA-256 revision and text for an editable workspace file.',schema(path=('string','Relative path')),False,self.file_revision),
             'edit_file':('Replace text in an existing workspace text/code file only if expected SHA-256 matches; save backup for undo.',schema(path=('string','Relative path'),expected_sha256=('string','Exact current SHA-256 from file_revision'),content=('string','New full file text')),True,self.edit_file),
@@ -48,17 +48,17 @@ class Tools:
     def safe_path(self,path):
         p=Path(path)
         if p.is_absolute() or p.drive or '..' in p.parts or any(x.startswith('.') and x!='.' for x in p.parts): raise ToolError('Use a relative workspace path without traversal.')
-        candidate=self.cfg.workspace/p
+        candidate=self.workspace/p
         if os.name == 'nt' and any(':' in part or part.endswith((' ','.')) or re.match(r'^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)(?:\.|$)', part, re.I) for part in p.parts):
             raise ToolError('Reserved Windows path')
-        if any(linked_path(self.cfg.workspace.joinpath(*p.parts[:i])) for i in range(1,len(p.parts)+1)):raise ToolError('Linked paths are not permitted')
+        if any(linked_path(self.workspace.joinpath(*p.parts[:i])) for i in range(1,len(p.parts)+1)):raise ToolError('Linked paths are not permitted')
         target=candidate.resolve()
-        if not target.is_relative_to(self.cfg.workspace): raise ToolError('Path outside workspace')
+        if not target.is_relative_to(self.workspace): raise ToolError('Path outside workspace')
         return target
     def editable(self,path):
         from .advanced import TEXT_EXT
         p=self.safe_path(path)
-        if not p.is_file() or not allowed_document(p.relative_to(self.cfg.workspace)) or p.suffix.lower() not in TEXT_EXT or p.stat().st_size>100000:raise ToolError('Not an editable UTF-8 workspace file under 100 KB')
+        if not p.is_file() or not allowed_document(p.relative_to(self.workspace)) or p.suffix.lower() not in TEXT_EXT or p.stat().st_size>100000:raise ToolError('Not an editable UTF-8 workspace file under 100 KB')
         return p
     def file_revision(self,path):
         p=self.editable(path);raw=p.read_bytes()
@@ -81,7 +81,7 @@ class Tools:
             p=self.editable(path);old=self.file_revision(path)
             if old['sha256']!=expected_sha256:raise ToolError('File changed; retrieve a fresh revision')
             rid=uid();newhash=hashlib.sha256(raw).hexdigest()
-            self.store.execute('INSERT INTO revisions(id,path,old_text,new_hash,created) VALUES(?,?,?,?,?)',(rid,str(p.relative_to(self.cfg.workspace)),old['content'],newhash,now()))
+            self.store.execute('INSERT INTO revisions(id,path,old_text,new_hash,created) VALUES(?,?,?,?,?)',(rid,str(p.relative_to(self.workspace)),old['content'],newhash,now()))
             self.atomic_replace(p,raw,expected_sha256)
             return {'revision_id':rid,'path':path,'sha256':newhash,'verified':hashlib.sha256(p.read_bytes()).hexdigest()==newhash}
     def undo_edit(self,revision_id):
@@ -90,17 +90,17 @@ class Tools:
             if not rows:raise ToolError('Revision not found or already restored')
             r=rows[0];p=self.editable(r['path']);raw=r['old_text'].encode('utf-8');self.atomic_replace(p,raw,r['new_hash'])
             self.store.execute('UPDATE revisions SET restored=1 WHERE id=?',(revision_id,));return {'restored':r['path'],'verified':p.read_bytes()==raw}
-    def search_documents(self,query):return search_documents(self.cfg.workspace,query)
+    def search_documents(self,query):return search_documents(self.workspace,query)
     def read_document(self,path):
         p=self.safe_path(path)
-        if not p.is_file() or not allowed_document(p.relative_to(self.cfg.workspace)):raise ToolError('Unsupported or protected document')
+        if not p.is_file() or not allowed_document(p.relative_to(self.workspace)):raise ToolError('Unsupported or protected document')
         return {'path':path,'content':extract_document(p)[:10000]}
     def make_directory(self,path):
         p=self.safe_path(path)
-        if not p.parent.is_dir() or p==self.cfg.workspace:raise ToolError('Parent must exist; use a new folder name')
+        if not p.parent.is_dir() or p==self.workspace:raise ToolError('Parent must exist; use a new folder name')
         p.mkdir();return {'created':path,'verified':p.is_dir()}
     def system_info(self):
-        d=shutil.disk_usage(self.cfg.workspace)
+        d=shutil.disk_usage(self.workspace)
         return {'os':platform.system(),'release':platform.release(),'architecture':platform.machine(),'disk_free_gb':round(d.free/1e9,2)}
     def current_time(self): return {'time':datetime.now().astimezone().isoformat()}
     def list_files(self,path):
@@ -109,13 +109,13 @@ class Tools:
         return [{'name':x.name,'type':'directory' if x.is_dir() else 'file'} for x in sorted(p.iterdir(),key=lambda x:x.name.lower())[:100] if not linked_path(x)]
     def read_file(self,path):
         p=self.safe_path(path)
-        if not p.is_file() or not allowed_document(p.relative_to(self.cfg.workspace)) or p.stat().st_size>100000: raise ToolError('File missing or exceeds 100 KB')
+        if not p.is_file() or not allowed_document(p.relative_to(self.workspace)) or p.stat().st_size>100000: raise ToolError('File missing or exceeds 100 KB')
         try: return {'path':path,'content':p.read_text(encoding='utf-8')}
         except UnicodeError: raise ToolError('Only UTF-8 text files are supported')
     def write_file(self,path,content):
         p=self.safe_path(path)
         if not p.parent.is_dir(): raise ToolError('Parent folder must already exist')
-        if not allowed_document(p.relative_to(self.cfg.workspace)) or p.suffix.lower() not in {'.txt','.md','.json','.csv','.log'}: raise ToolError('Only non-executable text formats are supported')
+        if not allowed_document(p.relative_to(self.workspace)) or p.suffix.lower() not in {'.txt','.md','.json','.csv','.log'}: raise ToolError('Only non-executable text formats are supported')
         with p.open('x',encoding='utf-8') as f: f.write(content)
         return {'created':path,'verified':p.read_text(encoding='utf-8')==content}
     def open_app(self,app):

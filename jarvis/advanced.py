@@ -33,6 +33,7 @@ def extract_document(p):
     with p.open('rb') as f:return f.read(60000).decode('utf-8',errors='replace')
 
 def walk_documents(root):
+    root=Path(root).resolve()
     seen=0
     for directory, dirs, files in os.walk(root,followlinks=False):
         dirs[:]=sorted(d for d in dirs if not d.startswith('.') and d.lower() not in {'node_modules','__pycache__','secrets','credentials','private','venv'} and not linked_path(Path(directory)/d))
@@ -46,6 +47,7 @@ def walk_documents(root):
             except OSError:continue
 
 def search_documents(root,query):
+    root=Path(root).resolve()
     terms=list(dict.fromkeys(re.findall(r'\w+',query.lower())))[:12]
     if not terms:raise ValueError('Enter a search term')
     hits=[]
