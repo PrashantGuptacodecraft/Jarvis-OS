@@ -5,6 +5,7 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
         python: ["3.11", "3.14"]
@@ -22,7 +23,7 @@ jobs:
       - run: python -m compileall -q jarvis
       - run: node --check jarvis/static/app.js
       - if: matrix.python == '3.14'
-        run: python -m pip install playwright==1.60.0
+        run: python -m pip install playwright==1.65.3
       - if: matrix.python == '3.14' && runner.os == 'Linux'
         run: python -m playwright install --with-deps chromium
       - if: matrix.python == '3.14'
