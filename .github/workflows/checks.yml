@@ -1,0 +1,43 @@
+name: Regression checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.11", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: python -m pip install -r requirements.txt -r requirements-optional.txt
+      - run: python -m unittest discover -s tests -v
+      - run: python -m compileall -q jarvis
+      - run: node --check jarvis/static/app.js
+      - if: matrix.python == '3.14'
+        run: python -m pip install playwright==1.60.0
+      - if: matrix.python == '3.14' && runner.os == 'Linux'
+        run: python -m playwright install --with-deps chromium
+      - if: matrix.python == '3.14'
+        run: python -c "import runpy;runpy.run_path('tests/dashboard_keyboard.py',run_name='__main__')"
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python -m pip install cx-Freeze==8.7.4 -r requirements-desktop.txt -r requirements-optional.txt
+      - run: python packaging/windows/build_msi.py bdist_msi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: dist/*.msi
+          if-no-files-found: error
