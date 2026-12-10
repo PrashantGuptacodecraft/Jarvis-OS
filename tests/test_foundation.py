@@ -20,11 +20,16 @@ from jarvis.main import create_app
 class FoundationTests(TestCase):
     def setUp(self):
         root = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {
+        clean_env = {
+            k: v for k, v in os.environ.items()
+            if not k.startswith('JARVIS_') and k not in {'GEMINI_API_KEY', 'OPENAI_API_KEY', 'BRAVE_SEARCH_API_KEY'}
+        }
+        clean_env.update({
             'JARVIS_DATA_DIR': str(root / 'data'), 'JARVIS_WORKSPACE': str(root / 'workspace'),
             'JARVIS_PROVIDER': 'gemini', 'JARVIS_API_KEY': 'other-provider',
             'JARVIS_BASE_URL': 'https://example.invalid',
-        }, clear=True))
+        })
+        self.enterContext(patch.dict(os.environ, clean_env, clear=True))
         self.cfg = Settings()
 
     def test_gemini_transport_and_missing_key(self):
